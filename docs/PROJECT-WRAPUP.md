@@ -117,12 +117,10 @@
 
 ### 3-1. 열린 PR
 
+ai-server는 2026-11-29에 전부 정리했다 (#325 머지, #321 머지, #319는 #325로 대체되어 close, #187은 dev 큐레이션 구조 변경으로 리베이스 불가하여 close).
+
 | 레포 | PR | 내용 | 상태 |
 |---|---|---|---|
-| ai-server | #321 `fix/price-in-rpc` | 가격 조건을 RPC 하드필터로 (SQL + Python, +1167/-130) | 2026-10-18 이후 리뷰 없음. 워크트리 `~/Desktop/ai-server-price-rpc` |
-| ai-server | #319 `fix/attr-arg-normalize` | 속성 인자 카탈로그 어휘 정규화 | #318 위에 쌓은 PR. #318은 머지됨 |
-| ai-server | #325 `fix/attr-arg-synonyms` | #319와 같은 문제의 다른 구현 | #319와 둘 중 하나만 필요 |
-| ai-server | #187 `feat/curation-cross-section-brand-cap` | 큐레이션 피드 전역 브랜드 캡 | Draft, 2026-08 작성. 큐레이션은 백엔드 영역 |
 | kiko.ai-mobile | #80, #86 | 채팅 카드 보존 픽스, 브랜드관 진입 이벤트 | 2026-09-15/23 이후 정체 |
 | kiko-enrichment | #1 `feat/gender-v1.2` | gender 축 스키마 | 백필 폐기 결정으로 머지 실익 낮음 |
 
@@ -145,24 +143,16 @@
 
 ## 4. 종료 체크리스트
 
-인프라 중단 순서는 `kikoai-handoff/infra/09-operations.md` C-3 절을 기준으로 한다.
+인프라(EC2, ALB, Route53, 키 폐기 등)는 백엔드 담당 영역이라 이 문서에서 다루지 않는다.
 
-### 4-1. 백엔드·인프라 담당과 합의 필요 (김재관)
-
-- [ ] dev-ai, dev-app EC2 중지 전 스냅샷 (DB 백업 포함) 후 중지 또는 종료
-- [ ] ALB, Route53(`kikoai.me`), ACM, ECR 이미지, S3/CloudFront 업로드 버킷 처리
-- [ ] Langfuse 트레이스 보존 여부 결정 (dev-ai 컨테이너 안 ClickHouse/Postgres)
-- [ ] LiteLLM 마스터 키, Bedrock 사용 중단, OpenAI/Apify 키 폐기
-- [ ] 앱스토어 앱 상태 (iOS 1.2.4)
-
-### 4-2. AI 담당 (최윤영)
+### AI 담당 (최윤영)
 
 - [x] 맥북 launchd Amplitude 리포트 해제 (2026-11-29)
 - [x] 머지 완료 워크트리 15개 제거, 머지 완료 로컬 브랜치 106개 삭제 (2026-11-29)
 - [ ] 연구실 GPU 서버: 접속 복구 후 vLLM·임베딩 서빙 tmux 종료, `~/kiko-vlm/` 결과물 백업, GPU 반납, deploy key 회수
 - [ ] Tailscale 노드 `gpusystem`, `dev-ai-ec2` 제거
 - [ ] Modal 워크스페이스에 임베딩 앱이 남아 있는지 확인 (로컬에 modal CLI 없어 확인 못 함)
-- [ ] 열린 PR 4건 처분 결정 (머지 또는 close)
+- [x] ai-server 열린 PR 처분 (2026-11-29: #325·#321 머지, #319·#187 close). 남은 것은 mobile #80/#86, enrichment #1
 - [ ] 3-2의 미커밋 파일 중 남길 것 커밋 또는 삭제
 
 ## 5. 자료 위치
