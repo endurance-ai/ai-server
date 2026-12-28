@@ -1,7 +1,7 @@
 # kiko-ai-server — 아키텍처
 
 > kiko.ai 서비스의 검색/리파인 담당 FastAPI 서버.
-> 마지막 업데이트: 2026-08-27 (v1.6.0 — Telegram 채널 제거, 앱/웹 `/v1/chat` SSE 단일 채널).
+> 마지막 업데이트: 2026-12-28 (v1.7.0 — 프롬프트 파일 분리, ReAct 루프 모듈 분리).
 
 ## 한 줄 요약
 
@@ -190,6 +190,18 @@ flowchart TD
     class FALLBACK guard
 ```
 
+**코드 구성:** `_run_react_loop_impl`은 턴 상태(메시지, 호출 이력, 누적 토큰, 반복 횟수, 연속 형식 오류 횟수)를 `_Turn` dataclass에 모으고, 아래 단계 함수를 순서대로 호출한다.
+
+| 단계 | 함수 | 동작 |
+|------|------|------|
+| 준비 | `_select_router_llm`, `_build_initial_messages` | 라우터 모델 선택, 시스템 프롬프트 + 메모리 컨텍스트 + 사용자 메시지 조립 |
+| LLM 호출 | `_invoke_llm`, `_account_tokens`, `_tool_calls_or_synthesized_respond` | 재시도·heartbeat 포함 호출, 토큰 누적, tool_call 없는 응답을 respond로 변환 |
+| 판정 | `_nudge_or_exhaust`, `_parse_tool_call`, `_reject_tool_call`, `_repeated_three_times`, `_is_duplicate_search` | 형식 오류 재요청 또는 종료, 인자 검증, 무한루프·중복 검색 차단 |
+| 실행·기록 | `_dispatch_tool`, `_record_tool_result`, `_attach_reflexion` | 재시도·span·heartbeat 포함 툴 실행, ToolMessage 기록, Gap2 평가 첨부 |
+| 종료 | `_exhaust` | 실패 종료 공통 처리: `args_full` 정리, 일일 토큰 한도 기록, `total_tokens` 반환 |
+
+루프 밖 보조 함수는 `_loop_support.py`(오류 판정·typing·인자 요약), `_turn_context.py`(턴 컨텍스트), `_user_message.py`(사용자 메시지 조립), `_shortcircuits.py`(브랜드 바로가기)에 있다. 시스템 프롬프트 원문은 `app/prompts/`의 `kiko_persona` + `react_operating` + `react_proactive` + `react_lang_{ko|en}` 순서로 조합한다.
+
 **V3 강화 요약 (모두 unconditional):**
 
 | Gap | 모듈 | 동작 |
@@ -305,7 +317,11 @@ app/
 ├── main.py                  # FastAPI 엔트리포인트 + lifespan (DB/adapter 워밍업 + setWebhook)
 ├── agents/                  # ReAct 에이전트 패키지 (항상 활성)
 │   ├── react_loop.py        # run_react_loop — iteration cap / 무한루프 가드 / token budget / deadline
-│   │                        #   Gap1 build_memory_context, Gap2 _maybe_reflexion(빈결과만), Gap3 proactive directive
+│   │                        #   턴 상태 _Turn + 단계 함수. Gap1 build_memory_context, Gap2 _maybe_reflexion(빈결과만), Gap3 proactive directive
+│   ├── _loop_support.py     # 일시 오류 판정, typing 표시, 툴 인자 요약·중복 판정, 병렬 툴 결과 보정
+│   ├── _turn_context.py     # 턴 컨텍스트(_build_ctx), Vision 선택 결과, 브랜드 고정, 후속 지시 판정
+│   ├── _user_message.py     # LLM 사용자 메시지 조립
+│   ├── _shortcircuits.py    # 브랜드 유사·브랜드명만 입력한 요청의 결정적 바로가기
 │   ├── tool_registry.py     # 8-tool REGISTRY + TypedDict 스키마 + validate_args (단일 소스, str/float auto-cast)
 │   ├── llm_client.py        # ChatOpenAI 싱글톤 (LiteLLM proxy, AGENT_LLM_MODEL)
 │   ├── _memory_context.py   # Gap1: TasteProfile + 최근 5턴 요약 system context 주입 빌더
@@ -328,18 +344,20 @@ app/
 │   └── auth.py              # POST /v1/auth/... (소셜 로그인, JWT 발급/갱신)
 ├── channels/                # 채널 어댑터 레이어
 │   ├── adapter.py           # MessengerAdapter ABC
-│   ├── persona.py           # kiko 페르소나 system prompt (단일 소스). language-override 공격 방어 + meta-announce 금지
+│   ├── persona.py           # kiko 페르소나 system prompt 제공 (원문 app/prompts/kiko_persona.md). language-override 공격 방어 + meta-announce 금지
 │   ├── lang.py              # detect_lang / remember_lang / session_lang (KO/EN sticky)
 │   ├── recommendation.py    # RecommendationPort Protocol + DTO + PipelineRecommendationPort
 │   ├── link_resolver.py     # Pinterest / pin.it og:image 해석
 │   ├── reset_keywords.py    # is_reset_keyword() — /reset·취향초기화 단일 소스 (SPEC-ONBOARD-LITE-001)
 │   ├── vision.py            # Vision v2 schema 추출 (SPEC-VISION-UNIFY-001)
-│   ├── vision_prompt.py     # Vision v2 프롬프트 + JSON 스키마
+│   ├── vision_prompt.py     # Vision v2 JSON 스키마 + 프롬프트 조립 (원문 app/prompts/vision_analyze_*.md)
 │   ├── clarify.py           # clarify 카드 빌더 (6 axes)
 │   ├── clarify_values.py    # clarify axis별 옵션 값 + 한글 라벨
 │   ├── _jsonable.py         # 5-step JSON-serializable cascade 헬퍼
 │   ├── pre_messages.py      # 사전 안내 멘트 단일 소스 + fire_pre_message (NEW, SPEC-AGENT-UX-P0-001 REQ-UX-004)
 │   └── instagram_apify.py   # Apify 경유 IG 포스트 이미지 fetch (NEW — IG direct URL 우회)
+├── prompts/                 # LLM 프롬프트 원문 15개 (*.md) + load/render 로더 + prompt_version()
+│   └── README.md            # 파일별 사용처, ReAct 시스템 프롬프트 조합 순서, 작성 규칙
 ├── graphs/                  # LangGraph StateGraph
 │   ├── fashion_bot.py       # build_graph() — 단일 영구 토폴로지 (SPEC-ONBOARD-LITE-001), _log_topology_banner
 │   ├── state.py             # InputState / WorkingState / OutputState (Pydantic v2)
@@ -478,3 +496,4 @@ app/
 | 2026-05-20 | **v1.4.0** | **SPEC-CHAT-STATE-REDIS-001 — pager cursor/impression dedupe dict를 Redis 외부화 (infrastructure/cache/chat_state.py, fail-open). SPEC-AGENT-UX-P0-001 — pre_messages 사전 안내 멘트, typing indicator, diversify dedup 가드, sticky lang directive. validate_args str/float 자동 캐스팅(top_k/n bad_type 제거). Reflexion 발동 조건 빈결과만으로 축소 + exhaust salvage. text_query canonical form 강제. PG 임베딩 캐시(embedding_cache.py, migration 0007). IG Apify 이미지 fetch(instagram_apify.py). pending_question 봇Q↔사용자A 상태. 어드민 디버그 엔드포인트 5개(debug.py) + SSRF 가드. persona language-override 방어.** |
 | 2026-05-22 | **v1.5.0** | **SPEC-GENDER-PIN-001 — TasteProfile.gender 크로스세션 핀 (migration 0008 `ai.user_taste_profile.gender TEXT`). search_products gender resolution (explicit > pinned > card ask). pending_gender / last_query 인메모리 스토어 신규. ingest._handle_gender_pick (clarify:gender 콜백 인라인 완결). fashion_bot clarify:gender:* → __end__ 라우팅. SEARCH-FIRST 정책 + REFINE-vs-SEARCH 시스템 프롬프트 강화. ask_user_clarification axis Literal 검증(validate_args). sendMediaGroup WEBPAGE_CURL_FAILED 드롭-재시도. diversify content-level dedup (brand+name+price). link_resolver CDN fastpath (_DIRECT_IMAGE_HOSTS). per-step 타이밍 로그 (embed/rpc/divers ms). evaluator_run + taste_update 이벤트 emit. pipeline_exc_detail 공유 헬퍼. pending_question 비텍스트 턴 자동 클리어.** |
 | 2026-08-27 | **v1.6.0** | **Telegram 채널 제거 — `/webhooks/telegram`, `app/channels/telegram/`, `app/channels/factory.py`, `MESSENGER_BACKEND`/`TELEGRAM_*` env 삭제. 앱/웹 `/v1/chat` SSE(`StreamingAdapter`)가 유일한 사용자 채널. 그래프·ReAct 루프·검색 파이프라인은 변경 없음.** |
+| 2026-12-28 | **v1.7.0** | **프롬프트 15개를 `app/prompts/*.md`로 분리 (`load`/`render` 로더, 파일별 해시 테스트, Langfuse metadata `prompt_version`). `react_loop.py` 보조 함수를 `_loop_support`/`_turn_context`/`_user_message`/`_shortcircuits`로 분리하고 루프 본체를 `_Turn` + 단계 함수로 나눔 (2,597줄 → 1,058줄). 실패 종료 경로의 토큰 기록·형식 오류 판정 수정 (#329).** |
