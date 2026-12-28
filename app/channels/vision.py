@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.channels.vision_prompt import ANALYZE_SYSTEM_PROMPT, ANALYZE_USER_PROMPT
 from app.core.config import model_supports_prompt_caching, settings
 from app.observability.langfuse import observe
+from app.prompts import load
 from app.providers.llm import LLMProvider
 
 logger = logging.getLogger(__name__)
@@ -29,20 +30,7 @@ logger = logging.getLogger(__name__)
 _MAX_ITEMS = 4
 
 # Legacy minimal-schema prompt (used only when VISION_SCHEMA_V2=False).
-_LEGACY_SYSTEM_PROMPT = (
-    "You are a fashion vision tagger. Look at the provided photo and identify the "
-    "distinct fashion items the person is wearing or carrying (top, bottom, outerwear, "
-    "footwear, bag, hat, accessory, etc.). Respond with ONLY a single JSON object on "
-    "one line, no prose, no code fence. Schema: "
-    '{"items": [{"label": string, "description": string, "color": string, "keywords": [string]}]}. '
-    f"Return AT MOST {_MAX_ITEMS} items, ranked by visual prominence. "
-    "`label` is 2-4 word English noun phrase (e.g. 'white cotton t-shirt'). "
-    "`description` is 4-10 word English detail (e.g. 'round neck, short sleeve, slim fit'). "
-    "`color` is the dominant English color word for THAT item. "
-    "`keywords` is 3-8 lowercase English search keywords for THAT item only "
-    "(garment type, color, fit, fabric, style). Do NOT mix keywords across items. "
-    "Respond with English only."
-)
+_LEGACY_SYSTEM_PROMPT = load("vision_legacy")
 
 
 # ── Pydantic v2 models — mirror kikoai/app's VisionAnalysisResult ──────────
