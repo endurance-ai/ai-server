@@ -378,33 +378,22 @@ async def _record_token_cap(turn: _Turn) -> None:
         pass
 
 
-async def _exhaust(
-    turn: _Turn,
-    reason: str,
-    *,
-    strip_history: bool = False,
-    record_cap: bool = False,
-    include_tokens: bool = False,
-) -> dict[str, Any]:
+async def _exhaust(turn: _Turn, reason: str) -> dict[str, Any]:
     """폴백 응답을 보내고 exhausted 상태 delta 를 반환한다 (REQ-AGENT-LOOP-EXHAUSTION-001).
 
-    종료 경로마다 history 정리·일일 한도 기록·total_tokens 포함 여부가 다르며,
-    분리 전 동작을 그대로 유지하려고 키워드 인자로 받는다.
+    모든 종료 경로가 정상 종료와 같게 history 의 args_full 을 지우고, 이 턴의 토큰을
+    일일 한도에 기록하고, total_tokens 를 반환한다. 실패로 끝난 턴도 LLM 토큰은 이미 쓴 것이다.
     """
     fb = await _fallback_respond(turn.state, turn.sess, reason, ctx=turn.ctx)
-    if strip_history:
-        _strip_args_full(turn.history)
-    if record_cap:
-        await _record_token_cap(turn)
-    delta: dict[str, Any] = {
+    _strip_args_full(turn.history)
+    await _record_token_cap(turn)
+    return {
         "agent_iterations": turn.iterations,
         "agent_status": "exhausted",
         "tool_call_history": turn.history,
         "response_text": fb.get("response_text"),
+        "total_tokens": turn.cumulative_tokens,
     }
-    if include_tokens:
-        delta["total_tokens"] = turn.cumulative_tokens
-    return delta
 
 
 # ── LLM 호출 ───────────────────────────────────────────────────────────────
@@ -857,7 +846,7 @@ async def _run_react_loop_impl(state: WorkingState, sess: Any) -> dict[str, Any]
 
         # Token budget guard (REQ-AGENT-PERF-TURN-BUDGET-001).
         if token_budget and turn.cumulative_tokens >= token_budget:
-            return await _exhaust(turn, "token_budget_exceeded", record_cap=True)
+            return await _exhaust(turn, "token_budget_exceeded")
 
         ai_msg, last_exc, last_reason = await _invoke_llm(turn, active_llm)
         if ai_msg is None:
@@ -872,7 +861,6 @@ async def _run_react_loop_impl(state: WorkingState, sess: Any) -> dict[str, Any]
             if (delta := await _nudge_or_exhaust(turn, ai_msg, _NUDGE_NO_TOOL_CALL)) is not None:
                 return delta
             continue
-        turn.json_malform_streak = 0
 
         # We honor only the first tool call per iteration (sequential ReAct).
         tool_name, raw_args, tc_id = _parse_tool_call(tool_calls[0])
@@ -889,6 +877,8 @@ async def _run_react_loop_impl(state: WorkingState, sess: Any) -> dict[str, Any]
             if (delta := await _nudge_or_exhaust(turn, ai_msg, _NUDGE_MISSING_TC_ID, tool_calls)) is not None:
                 return delta
             continue
+        # id 까지 갖춘 tool_call 을 받았을 때만 연속 형식 오류 횟수를 되돌린다.
+        turn.json_malform_streak = 0
 
         ok, err = validate_args(tool_name or "", raw_args)
         if not ok:
@@ -908,7 +898,7 @@ async def _run_react_loop_impl(state: WorkingState, sess: Any) -> dict[str, Any]
             continue
 
         if _repeated_three_times(turn.history, tool_name, raw_args):
-            return await _exhaust(turn, "infinite_loop_guard", strip_history=True)
+            return await _exhaust(turn, "infinite_loop_guard")
 
         if _is_duplicate_search(turn.history, tool_name, raw_args):
             dup_result = {"ok": False, "error": "duplicate_call", "_directive": _DUPLICATE_CALL_DIRECTIVE}
@@ -943,7 +933,7 @@ async def _run_react_loop_impl(state: WorkingState, sess: Any) -> dict[str, Any]
         _append_skipped_parallel_tool_results(turn.messages, tool_calls)
     else:
         # for-else: loop completed without break (no respond) → exhaustion.
-        return await _exhaust(turn, "iteration_cap_reached", strip_history=True, record_cap=True, include_tokens=True)
+        return await _exhaust(turn, "iteration_cap_reached")
 
     _strip_args_full(turn.history)
     logger.info("🏁 [agent] respond · iters=%d tokens≈%d", turn.iterations, turn.cumulative_tokens)

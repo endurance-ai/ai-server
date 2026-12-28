@@ -1,8 +1,8 @@
-"""ReAct 루프 종료 경로별 반환 형태 고정 테스트.
+"""ReAct 루프 종료 경로 테스트.
 
-루프 본체를 단계 함수로 나눌 때 기존 테스트가 실행하지 않던 경로(id 없는 tool_call,
-라우터 모델 전환)와, 종료 경로마다 다른 반환 형태(total_tokens 포함 여부, args_full 정리,
-일일 토큰 한도 기록)를 분리 전 동작 그대로 고정한다.
+모든 종료 경로가 정상 종료와 같은 형태로 끝나는지 확인한다: tool_call_history 의
+args_full 제거, 이 턴의 토큰을 일일 한도에 기록, total_tokens 반환. id 없는 tool_call 과
+빈 응답의 연속 형식 오류 판정, 라우터 모델 전환 경로도 함께 다룬다.
 """
 
 from __future__ import annotations
@@ -107,27 +107,24 @@ async def test_missing_tool_call_id_nudges_then_continues(monkeypatch, cap_incre
     cap_increment.assert_awaited_once()
 
 
-@pytest.mark.asyncio
-async def test_missing_tool_call_id_streak_resets_each_time(monkeypatch, cap_increment) -> None:
-    """분리 전 동작: tool_call 이 있으면 id 검사 전에 연속 오류 횟수를 0으로 되돌린다.
+def _assert_exhausted(delta: dict, cap_increment: AsyncMock, *, iterations: int, tokens: int) -> None:
+    """실패 종료도 정상 종료와 같은 형태인지 확인한다."""
+    assert delta["agent_status"] == "exhausted"
+    assert delta["agent_iterations"] == iterations
+    assert delta["total_tokens"] == tokens
+    assert all("args_full" not in h for h in delta["tool_call_history"])
+    cap_increment.assert_awaited_once()
+    assert cap_increment.await_args.args[1] == tokens
 
-    그래서 id 누락만 반복되면 횟수가 1에서 더 오르지 않고, 뒤이어 빈 응답이 와야 2가 되어 종료한다.
-    """
-    llm = _LLM(
-        [
-            _AIMessage([_history_call(5, tc_id=None)]),
-            _AIMessage([_history_call(6, tc_id=None)]),
-            _AIMessage([]),
-        ]
-    )
+
+@pytest.mark.asyncio
+async def test_missing_tool_call_id_twice_exhausts(monkeypatch, cap_increment) -> None:
+    llm = _LLM([_AIMessage([_history_call(5, tc_id=None)]), _AIMessage([_history_call(6, tc_id=None)])])
     monkeypatch.setattr(rl, "get_llm", lambda: llm)
 
     delta = await rl.run_react_loop(_state(), _session())
 
-    assert delta["agent_status"] == "exhausted"
-    assert delta["agent_iterations"] == 3
-    assert "total_tokens" not in delta
-    cap_increment.assert_not_awaited()
+    _assert_exhausted(delta, cap_increment, iterations=2, tokens=200)
 
 
 @pytest.mark.asyncio
@@ -137,73 +134,71 @@ async def test_empty_response_twice_exhausts(monkeypatch, cap_increment) -> None
 
     delta = await rl.run_react_loop(_state(), _session())
 
-    assert delta["agent_status"] == "exhausted"
-    assert delta["agent_iterations"] == 2
     assert llm.calls[1][-1] == {"role": "user", "content": _NUDGE_NO_TOOL_CALL}
-    assert "total_tokens" not in delta
-    cap_increment.assert_not_awaited()
+    _assert_exhausted(delta, cap_increment, iterations=2, tokens=200)
 
 
 @pytest.mark.asyncio
-async def test_infinite_loop_guard_strips_args_without_tokens(monkeypatch, cap_increment) -> None:
+async def test_valid_tool_call_resets_malform_streak(monkeypatch, cap_increment) -> None:
+    llm = _LLM(
+        [
+            _AIMessage([_history_call(5, tc_id=None)]),
+            _AIMessage([_history_call(6)]),
+            _AIMessage([_history_call(7, tc_id=None)]),
+            _AIMessage([_respond()]),
+        ]
+    )
+    monkeypatch.setattr(rl, "get_llm", lambda: llm)
+
+    delta = await rl.run_react_loop(_state(), _session())
+
+    assert delta["agent_status"] == "done"
+    assert delta["agent_iterations"] == 4
+
+
+@pytest.mark.asyncio
+async def test_infinite_loop_guard(monkeypatch, cap_increment) -> None:
     llm = _LLM([_AIMessage([_history_call(5)]) for _ in range(3)])
     monkeypatch.setattr(rl, "get_llm", lambda: llm)
 
     delta = await rl.run_react_loop(_state(), _session())
 
-    assert delta["agent_status"] == "exhausted"
-    assert delta["agent_iterations"] == 3
     assert len(delta["tool_call_history"]) == 2
-    assert all("args_full" not in h for h in delta["tool_call_history"])
-    assert "total_tokens" not in delta
-    cap_increment.assert_not_awaited()
+    _assert_exhausted(delta, cap_increment, iterations=3, tokens=300)
 
 
 @pytest.mark.asyncio
-async def test_iteration_cap_records_tokens(monkeypatch, cap_increment) -> None:
+async def test_iteration_cap(monkeypatch, cap_increment) -> None:
     llm = _LLM([_AIMessage([_history_call(n)]) for n in range(3)])
     monkeypatch.setattr(rl, "get_llm", lambda: llm)
     monkeypatch.setattr(cfg.settings, "AGENT_MAX_ITERATIONS", 3, raising=False)
 
     delta = await rl.run_react_loop(_state(), _session())
 
-    assert delta["agent_status"] == "exhausted"
-    assert delta["total_tokens"] == 300
-    assert all("args_full" not in h for h in delta["tool_call_history"])
-    cap_increment.assert_awaited_once()
-    assert cap_increment.await_args.args[1] == 300
+    _assert_exhausted(delta, cap_increment, iterations=3, tokens=300)
 
 
 @pytest.mark.asyncio
-async def test_token_budget_exceeded_records_cap_keeps_args(monkeypatch, cap_increment) -> None:
+async def test_token_budget_exceeded(monkeypatch, cap_increment) -> None:
     llm = _LLM([_AIMessage([_history_call(5)]), _AIMessage([_respond()])])
     monkeypatch.setattr(rl, "get_llm", lambda: llm)
     monkeypatch.setattr(cfg.settings, "AGENT_TURN_TOKEN_BUDGET", 50, raising=False)
 
     delta = await rl.run_react_loop(_state(), _session())
 
-    assert delta["agent_status"] == "exhausted"
-    assert delta["agent_iterations"] == 2
     assert len(llm.calls) == 1
-    assert "total_tokens" not in delta
-    # 분리 전 동작: 이 경로는 args_full 을 지우지 않는다.
-    assert "args_full" in delta["tool_call_history"][0]
-    cap_increment.assert_awaited_once()
-    assert cap_increment.await_args.args[1] == 100
+    assert len(delta["tool_call_history"]) == 1
+    _assert_exhausted(delta, cap_increment, iterations=2, tokens=100)
 
 
 @pytest.mark.asyncio
-async def test_llm_error_exhausts_without_cap(monkeypatch, cap_increment) -> None:
+async def test_llm_error_records_tokens_already_used(monkeypatch, cap_increment) -> None:
     llm = _LLM([_AIMessage([_history_call(5)]), ValueError("boom")])
     monkeypatch.setattr(rl, "get_llm", lambda: llm)
 
     delta = await rl.run_react_loop(_state(), _session())
 
-    assert delta["agent_status"] == "exhausted"
-    assert delta["agent_iterations"] == 2
-    assert "total_tokens" not in delta
-    # 분리 전 동작: LLM 실패 경로는 앞선 iteration 의 토큰을 일일 한도에 기록하지 않는다.
-    cap_increment.assert_not_awaited()
+    _assert_exhausted(delta, cap_increment, iterations=2, tokens=100)
 
 
 @pytest.mark.asyncio
