@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.agents import react_loop
+from app.agents import _turn_context, react_loop
 from app.infrastructure.repositories import brand_node_cache
 from app.infrastructure.repositories.brand_node_cache import _surface_keys, scan_text_for_brand
 
@@ -64,7 +64,7 @@ def _seed(monkeypatch):
 def test_common_words_do_not_pin(text):
     # 수정 전 핀 스캔(scan_text_for_brand)은 이 문장들을 브랜드로 잡았다.
     assert scan_text_for_brand(text) is not None
-    assert react_loop._scan_brand_for_pin(text) is None
+    assert _turn_context._scan_brand_for_pin(text) is None
 
 
 @pytest.mark.parametrize(
@@ -84,7 +84,7 @@ def test_common_words_do_not_pin(text):
     ],
 )
 def test_real_brands_still_pin(text, expected):
-    assert react_loop._scan_brand_for_pin(text) == expected
+    assert _turn_context._scan_brand_for_pin(text) == expected
 
 
 # ── 결정론 맨-브랜드 라우터 (2026-10-18) ────────────────────────────────────
@@ -125,4 +125,4 @@ def test_router_still_routes_plain_brand(_with_top_alias):
 
 
 def test_unlabeled_attribute_word_does_not_pin():
-    assert react_loop._scan_brand_for_pin("스웨이드 자켓") is None
+    assert _turn_context._scan_brand_for_pin("스웨이드 자켓") is None

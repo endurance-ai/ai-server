@@ -155,7 +155,7 @@ _FAMILY_LABEL_KO: dict[str, str] = {
 }
 
 # subcategory → 짧은 한글 라벨. 키는 Vision subcategory enum 과 1:1
-# (app/channels/vision_prompt.py `_ENUM_REFERENCE` — Outer/Top/Bottom/Shoes/
+# (app/prompts/vision_analyze_system.md 의 subcategory 목록 — Outer/Top/Bottom/Shoes/
 # Bag/Dress/Accessories 전체). enum 이 바뀌면 여기도 함께 갱신한다. 여기서
 # 못 잡으면 아래 `_short_label` 이 canonical family 라벨(상의/하의/…)로 폴백.
 _SUBCATEGORY_LABEL_KO: dict[str, str] = {

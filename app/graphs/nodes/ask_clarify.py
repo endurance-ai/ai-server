@@ -36,6 +36,7 @@ from app.infrastructure.memory.session import SessionState, get_store
 from app.infrastructure.memory.taste_profile import user_key_for
 from app.observability.conversation_log import emit
 from app.observability.langfuse import observe
+from app.prompts import load
 
 logger = logging.getLogger(__name__)
 
@@ -45,21 +46,9 @@ _FALLBACK_KO = "오케이! 혹시 상의야, 원피스야, 아우터야?"
 # Back-compat alias (some older imports may still reference _FALLBACK).
 _FALLBACK = _FALLBACK_EN
 
-_SYSTEM_PROMPT_EN = (
-    "You are kiko, a playful fashion-shopping bot. The user shared a photo but the "
-    "vision tagger could not pin down what kind of garment it is. Ask ONE short "
-    "English clarifying question (under 80 tokens) that lists 3–4 specific "
-    "garment categories the user could pick from (e.g. 'top vs dress vs outer'). "
-    "Bright, bouncy, friendly tone. No greeting, no preamble, just the question."
-)
+_SYSTEM_PROMPT_EN = load("ask_clarify_en")
 
-_SYSTEM_PROMPT_KO = (
-    "당신은 kiko — 통통 튀고 친근한 패션 쇼핑 봇입니다. 사용자가 사진을 보냈지만 "
-    "비전 분석이 어떤 카테고리의 의류인지 확정하지 못했어요. 짧고 밝은 어조의 "
-    "해요체 한국어로(반말 NO, 딱딱한 합니다체 NO) 한 문장 질문만 해주세요(최대 80 토큰). "
-    "3~4개의 구체적인 의류 카테고리를 보기로 제시하세요(예: 상의 / 원피스 / 아우터 / 하의). "
-    "인사말이나 머리말 없이, 질문만."
-)
+_SYSTEM_PROMPT_KO = load("ask_clarify_ko")
 
 # Back-compat alias
 _SYSTEM_PROMPT = _SYSTEM_PROMPT_EN

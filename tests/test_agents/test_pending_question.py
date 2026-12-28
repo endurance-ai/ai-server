@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from app.agents import pending_question as pq
-from app.agents.react_loop import _is_short_affirmative
+from app.agents._user_message import _is_short_affirmative
 
 
 @pytest.fixture(autouse=True)

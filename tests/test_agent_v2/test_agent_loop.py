@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.agents import _user_message
 from app.channels.schemas import ChannelMessage
 from app.graphs.state import WorkingState
 from app.infrastructure.memory.session import Session, SessionState
@@ -430,7 +431,6 @@ def test_anchor_card_line_surfaces_brand_name_price_for_crit_cheap():
     Now the anchor's brand/name/price + a directive to preserve color/style
     in `refine_search.boost_keywords` is appended.
     """
-    from app.agents import react_loop as rl
 
     sess = type(
         "Sess",
@@ -444,7 +444,7 @@ def test_anchor_card_line_surfaces_brand_name_price_for_crit_cheap():
             ],
         },
     )()
-    line = rl._anchor_card_line("crit:cheap:3", sess)
+    line = _user_message._anchor_card_line("crit:cheap:3", sess)
     assert line is not None
     assert "op=cheap" in line
     assert "WHITE SLEEVELESS BLOUSE" in line
@@ -458,7 +458,6 @@ def test_anchor_card_line_surfaces_feature_metadata_attrs():
     """⑤ 핀 상품 상세 미확보 픽스(윤영 2026-09-05: '사진도 있는데 색/소재/핏
     모른다'). last_results 에 feature_metadata 가 실리면 앵커 라인이 색/소재/핏/
     종류를 노출하고 '모른다 하지 말라'를 지시한다."""
-    from app.agents import react_loop as rl
 
     anchor = type(
         "C",
@@ -477,7 +476,7 @@ def test_anchor_card_line_surfaces_feature_metadata_attrs():
         },
     )()
     sess = type("Sess", (), {"last_results": [anchor]})()
-    line = rl._anchor_card_line("crit:more:0", sess)
+    line = _user_message._anchor_card_line("crit:more:0", sess)
     assert line is not None
     assert "color=CREAM" in line
     assert "material=cotton" in line
@@ -488,20 +487,18 @@ def test_anchor_card_line_surfaces_feature_metadata_attrs():
 
 
 def test_anchor_card_line_returns_none_for_non_crit_callbacks():
-    from app.agents import react_loop as rl
 
     sess = type("Sess", (), {"last_results": [type("C", (), {"name": "x"})()]})()
-    assert rl._anchor_card_line("card:like:p1", sess) is None
-    assert rl._anchor_card_line("cards:more", sess) is None
-    assert rl._anchor_card_line("clarify:gender:women", sess) is None
-    assert rl._anchor_card_line(None, sess) is None
+    assert _user_message._anchor_card_line("card:like:p1", sess) is None
+    assert _user_message._anchor_card_line("cards:more", sess) is None
+    assert _user_message._anchor_card_line("clarify:gender:women", sess) is None
+    assert _user_message._anchor_card_line(None, sess) is None
 
 
 def test_anchor_card_line_returns_none_when_idx_out_of_range():
-    from app.agents import react_loop as rl
 
     sess = type("Sess", (), {"last_results": [type("C", (), {"name": "x"})()]})()
-    assert rl._anchor_card_line("crit:cheap:5", sess) is None
+    assert _user_message._anchor_card_line("crit:cheap:5", sess) is None
 
 
 # --- 260610 STALE-LEAK FIX — prior outfit context leaks into fresh turns ---

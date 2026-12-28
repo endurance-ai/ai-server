@@ -20,6 +20,7 @@ import httpx
 from app.core.config import settings
 from app.observability.langfuse import observe
 from app.pipeline.state import PipelineState
+from app.prompts import load
 from app.providers.llm import LLMProvider
 
 logger = logging.getLogger(__name__)
@@ -27,16 +28,7 @@ logger = logging.getLogger(__name__)
 # 응답 정규식 폴백 — JSON 파싱 실패 시 평문에서 {"refined_ko":"...", "refined_en":"..."} 추출
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
 
-_SYSTEM_PROMPT = (
-    "You normalize Korean and English fashion search queries for BM25/pgroonga sparse retrieval.\n"
-    'Output JSON only with this exact shape: {"refined_ko": "<korean>", "refined_en": "<english>"}.\n'
-    "Rules:\n"
-    "- Keep core nouns (item type, color, material, silhouette, brand, category).\n"
-    "- Drop filler words, decorative adjectives, sentence connectors, emojis.\n"
-    "- Do not invent attributes not in the input.\n"
-    "- Each refined string: 1 to 200 characters. No commentary outside JSON.\n"
-    "- Return both languages. If one side is empty, infer from the other."
-)
+_SYSTEM_PROMPT = load("enhance_query")
 
 _MIN_LEN = 1
 _MAX_LEN = 200

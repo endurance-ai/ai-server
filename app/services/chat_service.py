@@ -37,6 +37,7 @@ from app.infrastructure.memory.taste_profile import user_key_for
 from app.observability.langfuse import build_callback_handler, observe, update_current_trace
 from app.observability.pii import hash_id
 from app.observability.turn_cost import clear_turn, reset_turn
+from app.prompts import prompt_version
 
 _URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 
@@ -568,18 +569,16 @@ def _bind_chat_trace(session_id: UUID, user_id: UUID, text: str, *, turn_id: str
     """
     sid = str(session_id)
     uid = hash_id(str(user_id))
+    # prompt_version: 이 턴이 사용한 프롬프트 묶음의 해시 (app/prompts)
+    metadata = {"channel": "app", "graph": "fashion_bot", "turn_id": turn_id, "prompt_version": prompt_version()}
     update_current_trace(
         name="app.chat",
         session_id=sid,
         user_id=uid,
         input={"channel": "app", "text": text[:200]},
-        metadata={"channel": "app", "graph": "fashion_bot", "turn_id": turn_id},
+        metadata=metadata,
     )
-    handler = build_callback_handler(
-        session_id=sid,
-        user_id=uid,
-        metadata={"channel": "app", "graph": "fashion_bot", "turn_id": turn_id},
-    )
+    handler = build_callback_handler(session_id=sid, user_id=uid, metadata=metadata)
     return [handler] if handler is not None else []
 
 
