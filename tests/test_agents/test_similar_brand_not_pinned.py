@@ -14,9 +14,9 @@ from types import SimpleNamespace
 import pytest
 
 import app.agents.tools.search_products as sp
-from app.agents import react_loop
+from app.agents import _shortcircuits, react_loop
+from app.agents._turn_context import _build_ctx
 from app.agents.last_query import clear_pinned_brand, get_pinned_brand, set_pinned_brand
-from app.agents.react_loop import _build_ctx
 from app.agents.tools import respond as respond_mod
 from app.channels.schemas import ChannelMessage
 from app.graphs.state import WorkingState
@@ -143,7 +143,7 @@ def _msg_state(text: str):
 )
 def test_brand_similar_parts(monkeypatch, text, garment, has_desc):
     _seed(monkeypatch)
-    g, desc = react_loop._brand_similar_parts(text)
+    g, desc = _shortcircuits._brand_similar_parts(text)
     assert g == garment
     assert bool(desc) is has_desc
 

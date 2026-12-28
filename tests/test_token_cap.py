@@ -405,7 +405,7 @@ def _working_state(*, chat_id: int, cap_subject_id: int | None = None):
 
 def test_cap_subject_is_the_user_not_the_conversation():
     """같은 사용자의 서로 다른 대화 두 개는 같은 캡 주체로 청구돼야 한다."""
-    from app.agents.react_loop import _cap_subject_id
+    from app.agents._turn_context import _cap_subject_id
 
     user = 900_001
     convo_a = _working_state(chat_id=111_111, cap_subject_id=user)
@@ -419,7 +419,7 @@ def test_cap_subject_is_the_user_not_the_conversation():
 
 def test_cap_subject_falls_back_to_chat_id_for_telegram():
     """Telegram(레거시)은 cap_subject_id 를 넣지 않는다 — 거기선 chat_id 가 곧 사람."""
-    from app.agents.react_loop import _cap_subject_id
+    from app.agents._turn_context import _cap_subject_id
 
     assert _cap_subject_id(_working_state(chat_id=777)) == 777
 
@@ -427,7 +427,7 @@ def test_cap_subject_falls_back_to_chat_id_for_telegram():
 @pytest.mark.asyncio
 async def test_two_conversations_of_same_user_share_the_daily_counter(fake_redis):
     """대화를 새로 파도 하루 한도는 이어져야 한다 (free = 200K)."""
-    from app.agents.react_loop import _cap_subject_id
+    from app.agents._turn_context import _cap_subject_id
     from app.infrastructure.cache.token_cap import get_usage, increment, is_over_limit
 
     user = 900_002

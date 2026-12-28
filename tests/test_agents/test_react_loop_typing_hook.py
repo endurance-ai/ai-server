@@ -158,19 +158,21 @@ def test_typing_hook_only_at_dispatch_helper() -> None:
 
     `_dispatch_tool` 내부 분기에서 단 한 곳 (`_fire_typing`) 만 호출.
     """
+    from app.agents import _loop_support
     from app.agents import react_loop as rl
 
-    src = inspect.getsource(rl)
-    tree = ast.parse(src)
+    def _call_sites(module: object) -> list[str]:
+        """모듈 안의 `send_chat_action` 어트리뷰트 호출 site 를 모두 찾는다."""
+        tree = ast.parse(inspect.getsource(module))
+        return [
+            "send_chat_action_call"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "send_chat_action"
+        ]
 
-    # `send_chat_action` 어트리뷰트 호출 site 를 모두 찾는다.
-    call_sites: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Attribute) and func.attr == "send_chat_action":
-                # enclosing function name 찾기.
-                call_sites.append("send_chat_action_call")
-
-    # 정확히 한 번 (helper 내부) 만 등장.
-    assert len(call_sites) == 1, f"expected 1 send_chat_action call site, got {len(call_sites)}"
+    # 루프 본체에는 없고, helper 모듈(_loop_support)의 _fire_typing 안에 정확히 한 번만 등장.
+    assert _call_sites(rl) == []
+    sites = _call_sites(_loop_support)
+    assert len(sites) == 1, f"expected 1 send_chat_action call site, got {len(sites)}"

@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 import pytest
 
 import app.agents.tools.search_products as sp
-from app.agents.react_loop import _build_ctx
+from app.agents._turn_context import _build_ctx
 from app.channels.schemas import ChannelMessage
 from app.graphs.state import WorkingState
 from app.infrastructure.repositories.search_repository import SearchRepository
